@@ -25,6 +25,11 @@ import '../data/studio_api.dart';
 import 'chat_timeline.dart';
 import 'conversation_state.dart';
 import 'session_sync_controller.dart';
+import 'stores/active_chat_store.dart';
+import 'stores/agent_catalog_store.dart';
+import 'stores/auth_session_store.dart';
+import 'stores/conversation_list_store.dart';
+import 'stores/workspace_store.dart';
 
 typedef ApiFactory = StudioApi Function(ServerAddress address);
 
@@ -102,9 +107,14 @@ class AppController extends ChangeNotifier implements MessageController {
          sessionSyncTransport ?? SocketSessionSyncTransport(),
        ),
        _apiFactory = apiFactory ?? ((address) => StudioApi(address)) {
-    sessionSync.addListener(_notify);
+    sessionSync.addListener(_onSessionSyncChanged);
     sessionSync.onRemoval = _queueRemoteRemoval;
   }
+  final authStore = AuthSessionStore();
+  final catalogStore = AgentCatalogStore();
+  final conversationsStore = ConversationListStore();
+  final workspaceStore = WorkspaceStore();
+  final activeChatStore = ActiveChatStore();
   final SessionSyncController sessionSync;
   @override
   final SpeechPlayback speech;
@@ -479,20 +489,36 @@ class AppController extends ChangeNotifier implements MessageController {
     _activityTimes.clear();
   }
 
-  Account? account;
-  List<String> profiles = [];
-  List<ModelChoice> models = [];
-  List<Conversation> conversations = [];
+  Account? get account => authStore.account;
+  set account(Account? value) => authStore.account = value;
+
+  List<String> get profiles => authStore.profiles;
+  set profiles(List<String> value) => authStore.profiles = value;
+
+  List<ModelChoice> get models => catalogStore.models;
+  set models(List<ModelChoice> value) => catalogStore.models = value;
+
+  List<Conversation> get conversations => conversationsStore.conversations;
+  set conversations(List<Conversation> value) =>
+      conversationsStore.conversations = value;
 
   // Conversation organization is server-backed. The sets are an in-memory
   // index for fast filtering; the server is authoritative and is refreshed
   // whenever the session list is synchronized.
-  final pinnedConversationIds = <String>{};
-  final archivedConversationIds = <String>{};
-  final conversationCategories = <String, String>{};
-  final conversationCategoryNames = <String>{};
-  final conversationCategoryById = <int, ConversationCategory>{};
-  bool _includeArchivedSessions = false;
+  Set<String> get pinnedConversationIds =>
+      conversationsStore.pinnedConversationIds;
+  Set<String> get archivedConversationIds =>
+      conversationsStore.archivedConversationIds;
+  Map<String, String> get conversationCategories =>
+      conversationsStore.conversationCategories;
+  Set<String> get conversationCategoryNames =>
+      conversationsStore.conversationCategoryNames;
+  Map<int, ConversationCategory> get conversationCategoryById =>
+      conversationsStore.conversationCategoryById;
+  bool get _includeArchivedSessions =>
+      conversationsStore.includeArchivedSessions;
+  set _includeArchivedSessions(bool value) =>
+      conversationsStore.includeArchivedSessions = value;
   ModelChoice? get selectedModel => _view.model;
   set selectedModel(ModelChoice? value) => _view.model = value;
   Conversation? get current => _view.conversation;
@@ -672,7 +698,8 @@ class AppController extends ChangeNotifier implements MessageController {
   String _newChatEngine = StudioProtocol.builtInAgentId,
       _newChatReasoning = '',
       _newChatMode = 'scoped';
-  String? workspaceNotice;
+  String? get workspaceNotice => workspaceStore.notice;
+  set workspaceNotice(String? value) => workspaceStore.notice = value;
   String get workspacePath => _view.workspacePath;
   String get workspaceRelativePath => _view.workspaceRelativePath;
   List<Map<String, dynamic>> get workspaceFiles => _view.workspaceFiles;
@@ -702,7 +729,7 @@ class AppController extends ChangeNotifier implements MessageController {
         request == state.workspaceRequest;
     state.workspaceLoading = true;
     state.workspaceError = null;
-    _notify();
+    _notifyWorkspace();
     try {
       final data = await client.workspaceFiles(
         id,
@@ -721,7 +748,7 @@ class AppController extends ChangeNotifier implements MessageController {
       }
     } finally {
       if (request == state.workspaceRequest) state.workspaceLoading = false;
-      if (valid()) _notify();
+      if (valid()) _notifyWorkspace();
     }
   }
 
@@ -737,7 +764,7 @@ class AppController extends ChangeNotifier implements MessageController {
         chatRevision == navigation;
     state.workspaceSaving = true;
     state.workspaceError = null;
-    _notify();
+    _notifyWorkspace();
     var saved = false;
     try {
       await client.setWorkspace(id, serverPath);
@@ -750,13 +777,14 @@ class AppController extends ChangeNotifier implements MessageController {
       if (valid()) state.workspaceError = serverWorkspaceError(e);
     } finally {
       state.workspaceSaving = false;
-      if (valid()) _notify();
+      if (valid()) _notifyWorkspace();
     }
     if (saved && valid()) await refreshWorkspaceFiles(path: '');
     return saved && valid();
   }
 
-  bool readingHintSeen = true;
+  bool get readingHintSeen => authStore.readingHintSeen;
+  set readingHintSeen(bool value) => authStore.readingHintSeen = value;
   String? get retryInput => _view.retryInput;
   set retryInput(String? value) => _view.retryInput = value;
   List<Map<String, dynamic>> get retryAttachments => _view.retryAttachments;
@@ -823,12 +851,27 @@ class AppController extends ChangeNotifier implements MessageController {
     _notify();
   }
 
-  List<AgentChoice> agents = const [];
-  bool agentsLoaded = false, agentsLoading = false;
-  String? agentsError;
-  String? agentsErrorKind;
-  String? agentsErrorDetail;
-  int? agentsErrorStatus;
+  List<AgentChoice> get agents => catalogStore.agents;
+  set agents(List<AgentChoice> value) => catalogStore.agents = value;
+
+  bool get agentsLoaded => catalogStore.agentsLoaded;
+  set agentsLoaded(bool value) => catalogStore.agentsLoaded = value;
+
+  bool get agentsLoading => catalogStore.agentsLoading;
+  set agentsLoading(bool value) => catalogStore.agentsLoading = value;
+
+  String? get agentsError => catalogStore.agentsError;
+  set agentsError(String? value) => catalogStore.agentsError = value;
+
+  String? get agentsErrorKind => catalogStore.agentsErrorKind;
+  set agentsErrorKind(String? value) => catalogStore.agentsErrorKind = value;
+
+  String? get agentsErrorDetail => catalogStore.agentsErrorDetail;
+  set agentsErrorDetail(String? value) =>
+      catalogStore.agentsErrorDetail = value;
+
+  int? get agentsErrorStatus => catalogStore.agentsErrorStatus;
+  set agentsErrorStatus(int? value) => catalogStore.agentsErrorStatus = value;
   int _agentsRequest = 0;
   List<AgentChoice> get availableAgents =>
       agents.where((a) => a.selectable).toList();
@@ -952,14 +995,28 @@ class AppController extends ChangeNotifier implements MessageController {
     }
   }
 
-  String? sttProvider;
-  String voiceHint = '请在服务端配置语音识别（STT）；仅配置 TTS 不能语音输入';
+  String? get sttProvider => catalogStore.sttProvider;
+  set sttProvider(String? value) => catalogStore.sttProvider = value;
+
+  String get voiceHint => catalogStore.voiceHint;
+  set voiceHint(String value) => catalogStore.voiceHint = value;
+
   int get chatRevision => _navigationRevision;
-  String language = 'zh';
-  String theme = 'system';
-  String serverInput = '';
-  bool savedLocalHttp = false;
-  List<Map<String, dynamic>> servers = [];
+
+  String get language => authStore.language;
+  set language(String value) => authStore.language = value;
+
+  String get theme => authStore.theme;
+  set theme(String value) => authStore.theme = value;
+
+  String get serverInput => authStore.serverInput;
+  set serverInput(String value) => authStore.serverInput = value;
+
+  bool get savedLocalHttp => authStore.savedLocalHttp;
+  set savedLocalHttp(bool value) => authStore.savedLocalHttp = value;
+
+  List<Map<String, dynamic>> get servers => authStore.servers;
+  set servers(List<Map<String, dynamic>> value) => authStore.servers = value;
   Future<void> _storageQueue = Future.value();
   Future<void> _writeStorage(Future<void> Function() action) {
     final next = _storageQueue.then((_) => action());
@@ -1048,10 +1105,26 @@ class AppController extends ChangeNotifier implements MessageController {
     }
   }
 
-  String search = '';
-  String? error;
-  bool booting = true, busy = false, loadingSessions = false;
-  bool connected = false, hasMoreSessions = false;
+  String get search => conversationsStore.search;
+  set search(String value) => conversationsStore.search = value;
+
+  String? get error => authStore.error;
+  set error(String? value) => authStore.error = value;
+
+  bool get booting => authStore.booting;
+  set booting(bool value) => authStore.booting = value;
+
+  bool get busy => authStore.busy;
+  set busy(bool value) => authStore.busy = value;
+
+  bool get loadingSessions => conversationsStore.loadingSessions;
+  set loadingSessions(bool value) => conversationsStore.loadingSessions = value;
+
+  bool get connected => authStore.connected;
+  set connected(bool value) => authStore.connected = value;
+
+  bool get hasMoreSessions => conversationsStore.hasMoreSessions;
+  set hasMoreSessions(bool value) => conversationsStore.hasMoreSessions = value;
   bool get loadingMessages => _view.loading;
   set loadingMessages(bool value) => _view.loading = value;
   bool get syncing => _view.syncing;
@@ -1071,7 +1144,7 @@ class AppController extends ChangeNotifier implements MessageController {
   int _epoch = 0, _chatEpoch = 0, _searchEpoch = 0;
   bool _disposed = false;
   Timer? _paintTimer;
-  bool get authenticated => account != null;
+  bool get authenticated => authStore.authenticated;
   bool get working => timeline.working;
   bool get canSend =>
       authenticated &&
@@ -1094,28 +1167,88 @@ class AppController extends ChangeNotifier implements MessageController {
   String get title => current?.title ?? '新对话';
   bool get allowLocalHttp => api?.address.allowLocalHttp ?? savedLocalHttp;
 
-  void _notify({bool batch = false}) {
+  bool _batchedActiveChat = false;
+  bool _batchedConversations = false;
+  bool _batchedWorkspace = false;
+  bool _batchedCatalog = false;
+  bool _batchedAuth = false;
+
+  void _onSessionSyncChanged() => _notifyConversations();
+
+  void _notifyDomains({
+    bool activeChat = false,
+    bool conversations = false,
+    bool workspace = false,
+    bool catalog = false,
+    bool auth = false,
+    bool batch = false,
+  }) {
     if (_disposed) return;
     if (batch) {
+      _batchedActiveChat |= activeChat;
+      _batchedConversations |= conversations;
+      _batchedWorkspace |= workspace;
+      _batchedCatalog |= catalog;
+      _batchedAuth |= auth;
       _paintTimer ??= Timer(const Duration(milliseconds: 40), () {
         _paintTimer = null;
-        _notify();
+        final c = _batchedActiveChat,
+            l = _batchedConversations,
+            w = _batchedWorkspace,
+            g = _batchedCatalog,
+            a = _batchedAuth;
+        _batchedActiveChat = false;
+        _batchedConversations = false;
+        _batchedWorkspace = false;
+        _batchedCatalog = false;
+        _batchedAuth = false;
+        _notifyDomains(
+          activeChat: c,
+          conversations: l,
+          workspace: w,
+          catalog: g,
+          auth: a,
+        );
       });
-    } else {
-      _paintTimer?.cancel();
-      _paintTimer = null;
-      notifyListeners();
+      return;
     }
+    _paintTimer?.cancel();
+    _paintTimer = null;
+    if (activeChat) activeChatStore.notify();
+    if (conversations) conversationsStore.notify();
+    if (workspace) workspaceStore.notify();
+    if (catalog) catalogStore.notify();
+    if (auth) authStore.notify();
+    notifyListeners();
   }
+
+  void _notify({bool batch = false}) => _notifyDomains(
+    activeChat: true,
+    conversations: !batch,
+    workspace: !batch,
+    catalog: !batch,
+    auth: !batch,
+    batch: batch,
+  );
+
+  void _notifyActiveChat({bool batch = false}) =>
+      _notifyDomains(activeChat: true, batch: batch);
+
+  void _notifyWorkspace() => _notifyDomains(workspace: true, activeChat: true);
+
+  void _notifyConversations() =>
+      _notifyDomains(conversations: true, activeChat: true);
+
+  void _notifyAuth() => _notifyDomains(auth: true, activeChat: true);
 
   void dismissError() {
     error = null;
-    _notify();
+    _notifyAuth();
   }
 
   void reportError(Object value) {
     error = value.toString().replaceFirst('FormatException: ', '');
-    _notify();
+    _notifyAuth();
   }
 
   bool _valid(int epoch) => !_disposed && epoch == _epoch;
@@ -1478,7 +1611,7 @@ class AppController extends ChangeNotifier implements MessageController {
     if (previous == value || api == null) return;
     _setConversationOrganization(conversation.id, pinned: value);
     _sortConversations();
-    _notify();
+    _notifyConversations();
     try {
       await api!.setConversationPinned(conversation.id, value);
       await refreshSessions();
@@ -1486,7 +1619,7 @@ class AppController extends ChangeNotifier implements MessageController {
       _setConversationOrganization(conversation.id, pinned: previous);
       _sortConversations();
       if (!_disposed) reportError(error);
-      _notify();
+      _notifyConversations();
     }
   }
 
@@ -1497,14 +1630,14 @@ class AppController extends ChangeNotifier implements MessageController {
     final previous = isConversationArchived(conversation);
     if (previous == value || api == null) return;
     _setConversationOrganization(conversation.id, archived: value);
-    _notify();
+    _notifyConversations();
     try {
       await api!.setConversationArchived(conversation.id, value);
       await refreshSessions();
     } catch (error) {
       _setConversationOrganization(conversation.id, archived: previous);
       if (!_disposed) reportError(error);
-      _notify();
+      _notifyConversations();
     }
   }
 
@@ -1605,7 +1738,7 @@ class AppController extends ChangeNotifier implements MessageController {
     final epoch = _epoch, searchEpoch = ++_searchEpoch;
     if (query != null) search = query.trim();
     loadingSessions = true;
-    _notify();
+    _notifyConversations();
     try {
       if (!more) {
         await _loadServerConversationCategories(epoch: epoch, client: client);
@@ -1680,7 +1813,7 @@ class AppController extends ChangeNotifier implements MessageController {
     } finally {
       if (_valid(epoch) && searchEpoch == _searchEpoch) {
         loadingSessions = false;
-        _notify();
+        _notifyConversations();
       }
     }
   }
@@ -2630,7 +2763,11 @@ class AppController extends ChangeNotifier implements MessageController {
       'thinking.delta',
     ].contains(event);
     if (state != _view && streaming) return;
-    _notify(batch: streaming);
+    if (streaming) {
+      _notifyActiveChat(batch: true);
+    } else {
+      _notifyDomains(activeChat: true, conversations: true, workspace: true);
+    }
   }
 
   void respondToInteraction(
@@ -2808,13 +2945,13 @@ class AppController extends ChangeNotifier implements MessageController {
   Future<void> setLanguage(String value) async {
     if (!const ['zh', 'en'].contains(value) || value == language) return;
     language = value;
-    _notify();
+    _notifyAuth();
     await _writeStorage(() => storage.saveLanguage(value));
   }
 
   Future<void> setTheme(String value) async {
     theme = value;
-    _notify();
+    _notifyAuth();
     await storage.saveTheme(value);
   }
 
@@ -2887,8 +3024,13 @@ class AppController extends ChangeNotifier implements MessageController {
     _paintTimer?.cancel();
     _disposeStates();
     transport.dispose();
-    sessionSync.removeListener(_notify);
+    sessionSync.removeListener(_onSessionSyncChanged);
     sessionSync.dispose();
+    activeChatStore.dispose();
+    conversationsStore.dispose();
+    workspaceStore.dispose();
+    catalogStore.dispose();
+    authStore.dispose();
     api?.close();
     transcription.dispose();
     speech.dispose();

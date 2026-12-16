@@ -17,6 +17,13 @@ import 'person_timeline.dart';
 import 'person_operations.dart';
 import 'session_sync_controller.dart';
 
+typedef PersonDisplayRow = ({
+  String key,
+  PersonFlow? flow,
+  ChatMessage? message,
+  List<String> sourceKeys,
+});
+
 class PersonController extends ChangeNotifier implements MessageController {
   PersonController({
     required this.api,
@@ -78,6 +85,86 @@ class PersonController extends ChangeNotifier implements MessageController {
   final timeline = PersonTimeline(),
       live = ChatTimeline(),
       draft = ConversationDraft();
+  (int, Object?, int)? _displayRowsKey;
+  List<PersonDisplayRow> _displayRows = const [];
+
+  List<PersonDisplayRow> get displayRows {
+    final key = (timeline.revision, live.liveRevision, live.messages.length);
+    if (_displayRowsKey == key) return _displayRows;
+    _displayRowsKey = key;
+    final visibleIds = timeline.items
+        .where((i) => i.kind == 'message')
+        .map((i) => i.id)
+        .toSet();
+    final extra = timeline.readingOlder
+        ? const <ChatMessage>[]
+        : live.messages
+              .where((m) => m.visible && !visibleIds.contains(m.id))
+              .toList();
+    final liveById = <String, ChatMessage>{
+      for (final message in live.messages) message.id: message,
+    };
+    final rows = <PersonDisplayRow>[];
+    final segment = <({String key, ChatMessage message})>[];
+    void flushMessages() {
+      if (segment.isEmpty) return;
+      final reducer = ChatTimeline()
+        ..messages = segment.map((row) => row.message).toList();
+      final displayed = reducer.displayMessages;
+      for (var i = 0; i < displayed.length; i++) {
+        final message = displayed[i];
+        final start = segment.indexWhere(
+          (row) => row.message.renderKey == message.renderKey,
+        );
+        final end = i + 1 < displayed.length
+            ? segment.indexWhere(
+                (row) => row.message.renderKey == displayed[i + 1].renderKey,
+              )
+            : segment.length;
+        final rowKey = start < 0
+            ? 'display:${message.renderKey}'
+            : segment[start].key;
+        final sourceKeys = start >= 0
+            ? [
+                for (final source
+                    in segment.skip(start).take(end > start ? end - start : 1))
+                  source.key,
+              ]
+            : const <String>[];
+        rows.add((
+          key: rowKey,
+          flow: null,
+          message: message,
+          sourceKeys: sourceKeys,
+        ));
+      }
+      segment.clear();
+    }
+
+    for (final item in timeline.items) {
+      if (item.kind == 'flow' && timeline.flows[item.id] != null) {
+        flushMessages();
+        rows.add((
+          key: item.key,
+          flow: timeline.flows[item.id],
+          message: null,
+          sourceKeys: [item.key],
+        ));
+      } else if (item.kind == 'message' &&
+          timeline.messages[item.id]?.visible == true) {
+        segment.add((
+          key: item.key,
+          message: liveById[item.id] ?? timeline.messages[item.id]!,
+        ));
+      }
+    }
+    for (final message in extra) {
+      segment.add((key: 'live:${message.renderKey}', message: message));
+    }
+    flushMessages();
+    return _displayRows = List.unmodifiable(rows);
+  }
+
   late final PersonOperation operation;
   PersonSnapshot? snapshot;
   bool? resourceAllowed;

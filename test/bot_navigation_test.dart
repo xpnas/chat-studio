@@ -168,8 +168,7 @@ void main() {
         matching: find.byType(TabBar),
       );
       expect(tabs, findsOneWidget);
-      TabController selectedTabs() =>
-          DefaultTabController.of(tester.element(tabs));
+      TabController selectedTabs() => tester.widget<TabBar>(tabs).controller!;
       expect(selectedTabs().index, 2);
       for (final label in ['单聊', '群聊', 'BOT', '历史']) {
         expect(

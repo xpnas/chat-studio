@@ -136,7 +136,7 @@ class _SettingsTextEditorState extends State<_SettingsTextEditor> {
   void save() {
     final problem = widget.validator?.call(input.text);
     if (problem != null) {
-      setState(() => error = problem);
+      setState(() => error = context.tr(problem));
       return;
     }
     Navigator.pop(context, input.text);

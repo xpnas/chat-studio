@@ -12,10 +12,13 @@ class PersonTimeline {
   String before = '';
   bool hasMore = false;
   int generation = 0;
+  int _revision = 0;
+  int get revision => _revision;
   String? anchorKey;
   int get historyRevision => latest?.historyRevision ?? -1;
   void clear() {
     generation++;
+    _revision++;
     latest = null;
     pages.clear();
     messages.clear();
@@ -29,6 +32,7 @@ class PersonTimeline {
   }
 
   void mergeFlows(Iterable<PersonFlow> updates) {
+    var mutated = false;
     for (final flow in updates) {
       final old = flows[flow.id];
       if (old == null ||
@@ -37,8 +41,10 @@ class PersonTimeline {
               old.stages.isEmpty &&
               flow.stages.isNotEmpty) {
         flows[flow.id] = flow;
+        mutated = true;
       }
     }
+    if (mutated) _revision++;
   }
 
   bool applyLatest(PersonTimelinePage page) {
@@ -59,6 +65,7 @@ class PersonTimeline {
       hasNewer = hasNewer || changed;
       _boundWindow();
       _prune();
+      _revision++;
       return invalid;
     }
     pages
@@ -73,11 +80,15 @@ class PersonTimeline {
     before = page.before;
     hasMore = page.hasMore;
     _prune();
+    _revision++;
     return invalid;
   }
 
   void beginReading() {
-    if (latest != null) readingOlder = true;
+    if (latest != null && !readingOlder) {
+      readingOlder = true;
+      _revision++;
+    }
   }
 
   void showLatest() {
@@ -106,6 +117,7 @@ class PersonTimeline {
     hasMore = page.hasMore;
     _boundWindow();
     _prune();
+    _revision++;
     return true;
   }
 
@@ -167,6 +179,7 @@ class PersonTimeline {
         prepend(older, generation);
       }
       readingOlder = true;
+      _revision++;
     }
   }
 

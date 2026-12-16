@@ -20,11 +20,20 @@ import 'widgets/chat_reading_view.dart';
 import 'widgets/conversation_drawer.dart';
 import 'widgets/chat_title.dart';
 import 'widgets/chat_interaction_card.dart';
+import '../data/person_models.dart';
+import 'chat_target.dart';
 import 'group_chat_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.controller});
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    this.onSelectTarget,
+    this.showDrawerButton = true,
+  });
   final AppController controller;
+  final ValueChanged<ChatTarget>? onSelectTarget;
+  final bool showDrawerButton;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -70,6 +79,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   final _scaffold = GlobalKey<ScaffoldState>();
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   AppController get c => widget.controller;
   @override
   void initState() {
@@ -111,7 +121,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (person != null) {
       c.personToOpen = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+        if (!mounted) return;
+        if (widget.onSelectTarget != null) {
+          widget.onSelectTarget!(BotChatTarget(person));
+        } else {
           Navigator.push<void>(
             context,
             MaterialPageRoute(
@@ -130,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     c.removeListener(_changed);
     _input.dispose();
+    _inputFocus.dispose();
     disposeReading();
     super.dispose();
   }
@@ -138,18 +152,43 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffold,
-      drawer: ConversationDrawer(
-        controller: c,
-        onNewChat: c.newChat,
-        onOpenConversation: c.openConversation,
-        onOpenGroup: (room) => Navigator.push<void>(
-          context,
-          MaterialPageRoute(
-            builder: (_) =>
-                GroupChatScreen(api: c.api!, room: room, appController: c),
-          ),
-        ),
-      ),
+      drawer: widget.showDrawerButton
+          ? ConversationDrawer(
+              controller: c,
+              onNewChat: () {
+                c.newChat();
+                widget.onSelectTarget?.call(const SingleChatTarget());
+              },
+              onOpenConversation: (conversation) {
+                if (widget.onSelectTarget != null &&
+                    isPersonMain(conversation.id) &&
+                    AppController.botsEnabled) {
+                  widget.onSelectTarget!(BotChatTarget(conversation.id));
+                  return;
+                }
+                unawaited(c.openConversation(conversation));
+                widget.onSelectTarget?.call(
+                  SingleChatTarget(sessionId: conversation.id),
+                );
+              },
+              onOpenGroup: (room) {
+                if (widget.onSelectTarget != null) {
+                  widget.onSelectTarget!(GroupChatTarget(room));
+                  return;
+                }
+                Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => GroupChatScreen(
+                      api: c.api!,
+                      room: room,
+                      appController: c,
+                    ),
+                  ),
+                );
+              },
+            )
+          : null,
       // The reading-region recognizer handles edge and center touches once.
       drawerEnableOpenDragGesture: false,
       onDrawerChanged: (open) {
@@ -162,12 +201,15 @@ class _HomeScreenState extends State<HomeScreen>
         if (!open) scheduleReadReceipt();
       },
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: context.tr("对话记录"),
-          icon: const Icon(Icons.menu_rounded),
-          onPressed: () => _scaffold.currentState!.openDrawer(),
-        ),
-        titleSpacing: 0,
+        automaticallyImplyLeading: false,
+        leading: widget.showDrawerButton
+            ? IconButton(
+                tooltip: context.tr("对话记录"),
+                icon: const Icon(Icons.menu_rounded),
+                onPressed: () => _scaffold.currentState!.openDrawer(),
+              )
+            : null,
+        titleSpacing: widget.showDrawerButton ? 0 : null,
         title: ChatTitle(controller: c, title: c.title),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(2),
@@ -224,6 +266,11 @@ class _HomeScreenState extends State<HomeScreen>
       ),
       body: ChatBody(
         notices: [
+          ChatReconnectBanner(
+            connected: c.connected,
+            syncing: c.syncing || c.busy,
+            onReconnect: c.reconnect,
+          ),
           if (c.workspaceNotice != null)
             ErrorNotice(
               message: c.workspaceNotice!,
@@ -269,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen>
     onSwipe: (right) {
       FocusManager.instance.primaryFocus?.unfocus();
       if (right) {
-        _scaffold.currentState?.openDrawer();
+        if (widget.showDrawerButton) _scaffold.currentState?.openDrawer();
       } else {
         _scaffold.currentState?.openEndDrawer();
       }
@@ -539,11 +586,14 @@ class _HomeScreenState extends State<HomeScreen>
     onPressed: () {
       _input.text = prompt;
       _input.selection = TextSelection.collapsed(offset: prompt.length);
+      expandReadingComposer();
+      _inputFocus.requestFocus();
     },
   );
   Widget _composer(BuildContext context) => ChatComposer(
     controller: c,
     input: _input,
+    focusNode: _inputFocus,
     collapsed: composerCollapsed,
     onExpand: expandReadingComposer,
     readingProgress: readingProgress,

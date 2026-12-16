@@ -2,6 +2,12 @@ import '../l10n.dart';
 import 'package:flutter/material.dart';
 
 const chatstudioGreen = Color(0xFF285B4B);
+
+double responsiveDrawerWidth(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width;
+  return width < 600 ? width : 420;
+}
+
 ThemeData chatstudioTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
@@ -168,10 +174,14 @@ class ErrorNotice extends StatelessWidget {
   const ErrorNotice({
     super.key,
     required this.message,
-    required this.onDismiss,
+    this.onDismiss,
+    this.actionLabel,
+    this.onAction,
   });
   final String message;
-  final VoidCallback onDismiss;
+  final VoidCallback? onDismiss;
+  final String? actionLabel;
+  final VoidCallback? onAction;
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -179,7 +189,12 @@ class ErrorNotice extends StatelessWidget {
       liveRegion: true,
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-        padding: const EdgeInsets.only(left: 14, top: 6, bottom: 6),
+        padding: EdgeInsets.only(
+          left: 14,
+          right: onDismiss == null && actionLabel == null ? 14 : 6,
+          top: 6,
+          bottom: 6,
+        ),
         decoration: BoxDecoration(
           color: colors.errorContainer,
           borderRadius: BorderRadius.circular(14),
@@ -198,11 +213,21 @@ class ErrorNotice extends StatelessWidget {
                 style: TextStyle(color: colors.onErrorContainer, fontSize: 13),
               ),
             ),
-            IconButton(
-              tooltip: context.tr("关闭提示"),
-              onPressed: onDismiss,
-              icon: const Icon(Icons.close_rounded, size: 18),
-            ),
+            if (actionLabel != null)
+              TextButton(
+                onPressed: onAction,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.onErrorContainer,
+                  minimumSize: const Size(48, 36),
+                ),
+                child: Text(actionLabel!),
+              ),
+            if (onDismiss != null)
+              IconButton(
+                tooltip: context.tr("关闭提示"),
+                onPressed: onDismiss,
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
           ],
         ),
       ),

@@ -389,6 +389,66 @@ class ChatConnectionLine extends StatelessWidget {
   }
 }
 
+class ChatReconnectBanner extends StatelessWidget {
+  const ChatReconnectBanner({
+    super.key,
+    required this.connected,
+    required this.syncing,
+    required this.onReconnect,
+  });
+  final bool connected, syncing;
+  final VoidCallback onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    if (connected || syncing) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      child: Material(
+        color: colors.tertiaryContainer,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('reconnect-banner'),
+          onTap: onReconnect,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.wifi_off_rounded,
+                    size: 18,
+                    color: colors.onTertiaryContainer,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      context.tr('连接已断开 · 点击重连'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.onTertiaryContainer,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: colors.onTertiaryContainer,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ChatReadingLayout extends StatelessWidget {
   const ChatReadingLayout({
     super.key,

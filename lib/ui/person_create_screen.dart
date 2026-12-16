@@ -60,7 +60,9 @@ class _PersonCreateScreenState extends State<PersonCreateScreen> {
         });
       }
     } catch (_) {
-      if (mounted && widget.valid()) setState(() => error = 'BOT 默认配置加载失败，请重试');
+      if (mounted && widget.valid()) {
+        setState(() => error = context.tr('BOT 默认配置加载失败，请重试'));
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -116,7 +118,7 @@ class _PersonCreateScreenState extends State<PersonCreateScreen> {
         // checked in the list before the user starts another creation.
         setState(() {
           uncertain = true;
-          error = '创建结果待确认，请返回列表刷新后检查';
+          error = context.tr('创建结果待确认，请返回列表刷新后检查');
         });
       }
     } finally {

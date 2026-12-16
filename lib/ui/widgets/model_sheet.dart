@@ -184,9 +184,30 @@ class _ModelSheetState extends State<ModelSheet> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               trailing: selected
-                                  ? Icon(
-                                      Icons.check_circle_rounded,
-                                      color: colors.primary,
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (model.canOverrideApiMode)
+                                          IconButton(
+                                            key: const Key(
+                                              'model-protocol-button',
+                                            ),
+                                            tooltip: context.tr('选择 API 协议'),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            icon: Icon(
+                                              Icons.tune_rounded,
+                                              size: 18,
+                                              color: colors.primary,
+                                            ),
+                                            onPressed: () =>
+                                                Navigator.pop(context, model),
+                                          ),
+                                        Icon(
+                                          Icons.check_circle_rounded,
+                                          color: colors.primary,
+                                        ),
+                                      ],
                                     )
                                   : null,
                               onTap: () => Navigator.pop(context, model),

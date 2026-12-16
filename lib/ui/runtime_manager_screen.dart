@@ -488,7 +488,7 @@ class _RuntimeManagerScreenState extends State<RuntimeManagerScreen>
                     Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                        _error!,
+                        context.tr(_error!),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),

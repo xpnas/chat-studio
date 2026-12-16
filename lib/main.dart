@@ -4,7 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'data/app_storage.dart';
 import 'l10n.dart';
 import 'state/app_controller.dart';
-import 'ui/home_screen.dart';
+import 'ui/chat_shell.dart';
 import 'ui/login_screen.dart';
 import 'ui/theme.dart';
 
@@ -32,7 +32,7 @@ class _ChatStudioAppState extends State<ChatStudioApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _shellState = _readShellState();
-    widget.controller.addListener(_controllerChanged);
+    widget.controller.authStore.addListener(_controllerChanged);
     if (widget.initialize) unawaited(widget.controller.initialize());
   }
 
@@ -65,7 +65,7 @@ class _ChatStudioAppState extends State<ChatStudioApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.controller.removeListener(_controllerChanged);
+    widget.controller.authStore.removeListener(_controllerChanged);
     widget.controller.dispose();
     super.dispose();
   }
@@ -92,7 +92,7 @@ class _ChatStudioAppState extends State<ChatStudioApp>
     home: widget.controller.booting
         ? const Scaffold(body: Center(child: ChatStudioMark(size: 64)))
         : widget.controller.authenticated
-        ? HomeScreen(controller: widget.controller)
+        ? ChatShell(controller: widget.controller)
         : LoginScreen(controller: widget.controller),
   );
 }

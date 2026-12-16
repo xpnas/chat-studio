@@ -1,6 +1,7 @@
 import '../l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../data/studio_protocol.dart';
 import '../state/app_controller.dart';
 import 'theme.dart';
 import 'server_screen.dart';
@@ -19,72 +20,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   AppController get controller => widget.controller;
   late final Future<PackageInfo> _packageInfo = PackageInfo.fromPlatform();
   Future<void> _credentials(BuildContext context, bool username) async {
-    final old = TextEditingController(), replacement = TextEditingController();
-    final form = GlobalKey<FormState>();
-    final result = await showDialog<bool>(
+    final result = await showDialog<(String, String)>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(username ? context.tr("修改用户名") : context.tr("修改密码")),
-        content: Form(
-          key: form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(context.tr("更新成功后需要重新登录。"), style: TextStyle(fontSize: 13)),
-              const SizedBox(height: 18),
-              TextFormField(
-                controller: old,
-                obscureText: true,
-                enableSuggestions: false,
-                autocorrect: false,
-                decoration: InputDecoration(labelText: context.tr("当前密码")),
-                validator: (v) =>
-                    v?.isEmpty != false ? context.tr("请输入当前密码") : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: replacement,
-                obscureText: !username,
-                enableSuggestions: false,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: username
-                      ? context.tr("新用户名")
-                      : context.tr("新密码（至少 8 位）"),
-                ),
-                validator: (v) =>
-                    v == null || (username ? v.trim().isEmpty : v.length < 8)
-                    ? context.tr("请输入有效的新凭据")
-                    : null,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.tr("取消")),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(context, true);
-            },
-            child: Text(context.tr("确认更新")),
-          ),
-        ],
-      ),
+      builder: (_) => _CredentialsDialog(username: username),
     );
-    if (result == true) {
+    if (result != null) {
       await controller.updateCredentials(
-        old.text,
-        replacement.text,
+        result.$1,
+        result.$2,
         username: username,
       );
     }
-    // Dispose after the dialog's reverse transition.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    old.dispose();
-    replacement.dispose();
   }
 
   @override
@@ -310,7 +256,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 30),
                 Center(
                   child: Text(
-                    context.tr("Chat Studio\n适配 Studio v1.0.3"),
+                    context.l10n.format("Chat Studio\n适配 Studio {0}", {
+                      '0': StudioProtocol.compatibleStudioVersion,
+                    }),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
@@ -349,7 +297,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         leading: const Icon(Icons.info_outline_rounded),
         title: Text(context.tr("关于 Chat Studio")),
         subtitle: Text(
-          context.l10n.format("{0}\n适配 Studio v1.0.3", {'0': version}),
+          context.l10n.format("{0}\n适配 Studio {1}", {
+            '0': version,
+            '1': StudioProtocol.compatibleStudioVersion,
+          }),
         ),
         isThreeLine: true,
         trailing: const Icon(Icons.chevron_right_rounded),
@@ -364,8 +315,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 applicationLegalese: 'Apache License 2.0',
                 children: [
                   Text(context.tr("面向 Hermes Studio 的原生移动端客户端。")),
-                  SizedBox(height: 12),
-                  Text(context.tr("服务端兼容版本：Studio v1.0.3")),
+                  const SizedBox(height: 12),
+                  Text(
+                    context.l10n.format("服务端兼容版本：Studio {0}", {
+                      '0': StudioProtocol.compatibleStudioVersion,
+                    }),
+                  ),
                 ],
               ),
       );
@@ -395,4 +350,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       );
+}
+
+class _CredentialsDialog extends StatefulWidget {
+  const _CredentialsDialog({required this.username});
+  final bool username;
+
+  @override
+  State<_CredentialsDialog> createState() => _CredentialsDialogState();
+}
+
+class _CredentialsDialogState extends State<_CredentialsDialog> {
+  final _old = TextEditingController();
+  final _replacement = TextEditingController();
+  final _form = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _old.dispose();
+    _replacement.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.username ? context.tr("修改用户名") : context.tr("修改密码")),
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            context.tr("更新成功后需要重新登录。"),
+            style: const TextStyle(fontSize: 13),
+          ),
+          const SizedBox(height: 18),
+          TextFormField(
+            controller: _old,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: InputDecoration(labelText: context.tr("当前密码")),
+            validator: (v) =>
+                v?.isEmpty != false ? context.tr("请输入当前密码") : null,
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _replacement,
+            obscureText: !widget.username,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: widget.username
+                  ? context.tr("新用户名")
+                  : context.tr("新密码（至少 8 位）"),
+            ),
+            validator: (v) =>
+                v == null || (widget.username ? v.trim().isEmpty : v.length < 8)
+                ? context.tr("请输入有效的新凭据")
+                : null,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.tr("取消")),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) {
+            Navigator.pop(context, (_old.text, _replacement.text));
+          }
+        },
+        child: Text(context.tr("确认更新")),
+      ),
+    ],
+  );
 }

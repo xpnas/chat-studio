@@ -1,11 +1,11 @@
 import '../../l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:convert';
 import '../../data/models.dart';
 import '../../data/server_workspace.dart';
 import '../../data/studio_api.dart';
 import '../../state/app_controller.dart';
+import '../theme.dart';
 
 /// Browses files on the connected Agent server, not on this phone.
 class WorkspaceDrawer extends StatelessWidget {
@@ -32,39 +32,26 @@ class WorkspaceDrawer extends StatelessWidget {
     await c.chooseWorkspace(fullPath);
   }
 
-  Future<void> _previewFile(
-    BuildContext context,
-    Map<String, dynamic> file,
-  ) async {
+  Future<void> _previewFile(BuildContext context, WorkspaceEntry file) async {
     final id = controller.sessionId, api = controller.api;
-    final path = text(file['path']);
-    if (id == null || api == null || path.isEmpty) return;
-    final name = text(file['name']);
-    final mime = text(file['mime']).isNotEmpty
-        ? text(file['mime'])
-        : text(file['mimeType']);
-    final image = _isImage(name, mime);
-    final textFile = _isText(name, mime);
-    if (!image && !textFile) {
+    if (id == null || api == null || file.path.isEmpty) return;
+    if (!file.isImage && !file.isText) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(context.tr('暂不支持预览此文件类型'))));
       return;
     }
     try {
-      final data = await api.readWorkspaceFile(id, path);
+      final data = await api.readWorkspaceFileTyped(id, file.path);
       if (!context.mounted) return;
-      final content = text(data['content']).isNotEmpty
-          ? text(data['content'])
-          : text(data['text']);
-      if (image) {
-        final bytes = _decodeBytes(data);
+      if (file.isImage) {
+        final bytes = data.decodedBytes();
         if (bytes == null) throw StateError(context.tr('图片内容读取失败'));
         await showDialog<void>(
           context: context,
           useSafeArea: false,
           builder: (_) => Dialog.fullscreen(
-            child: _ImageFilePreview(title: name, bytes: bytes),
+            child: _ImageFilePreview(title: file.name, bytes: bytes),
           ),
         );
       } else {
@@ -73,9 +60,9 @@ class WorkspaceDrawer extends StatelessWidget {
           useSafeArea: false,
           builder: (_) => Dialog.fullscreen(
             child: _TextFileEditor(
-              title: name,
-              initialValue: content,
-              onSave: (value) => api.writeWorkspaceFile(id, path, value),
+              title: file.name,
+              initialValue: data.content,
+              onSave: (value) => api.writeWorkspaceFile(id, file.path, value),
             ),
           ),
         );
@@ -90,202 +77,185 @@ class WorkspaceDrawer extends StatelessWidget {
     }
   }
 
-  static bool _isImage(String name, String mime) =>
-      mime.startsWith('image/') ||
-      RegExp(
-        r'\.(png|jpe?g|gif|webp|bmp)$',
-        caseSensitive: false,
-      ).hasMatch(name);
-  static bool _isText(String name, String mime) =>
-      mime.startsWith('text/') ||
-      const {
-        'application/json',
-        'application/xml',
-        'application/yaml',
-      }.contains(mime) ||
-      RegExp(
-        r'\.(txt|md|json|yaml|yml|xml|csv|log|dart|py|js|ts|html|css|sh|sql|toml|ini|conf)$',
-        caseSensitive: false,
-      ).hasMatch(name);
-
-  Uint8List? _decodeBytes(Map<String, dynamic> data) {
-    final value = text(data['base64']).isNotEmpty
-        ? text(data['base64'])
-        : text(data['content']);
-    try {
-      return base64Decode(value);
-    } catch (_) {
-      return null;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final c = controller, colors = Theme.of(context).colorScheme;
-    return Drawer(
-      key: const Key('server-workspace-drawer'),
-      width: MediaQuery.sizeOf(context).width,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
-              child: Row(
-                children: [
-                  const Icon(Icons.dns_outlined, size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      context.tr("服务器工作区"),
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr("刷新服务器文件"),
-                    onPressed:
-                        c.sessionId == null ||
-                            c.workspaceLoading ||
-                            c.workspaceSaving
-                        ? null
-                        : () => c.refreshWorkspaceFiles(),
-                    icon: const Icon(Icons.refresh_rounded, size: 21),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('关闭'),
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                c.api?.address.uri.host ?? '',
-                style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
-              child: SelectableText(
-                c.workspacePath.isEmpty
-                    ? context.tr("尚未获取服务器工作路径")
-                    : c.workspacePath,
-                key: const Key('server-workspace-path'),
-                style: const TextStyle(fontSize: 12, height: 1.4),
-              ),
-            ),
-            if (c.sessionId == null)
-              Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  context.tr("发送首条消息后，可查看和选择此对话在服务器上的工作目录。"),
-                  style: TextStyle(fontSize: 12),
-                ),
-              ),
-            if (c.workspaceLoading || c.workspaceSaving)
-              const LinearProgressIndicator(minHeight: 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: FilledButton.tonalIcon(
-                key: const Key('choose-server-workspace'),
-                onPressed: c.canChooseWorkspace ? () => _choose(context) : null,
-                icon: const Icon(Icons.folder_open_rounded, size: 20),
-                label: Text(
-                  c.workspaceSaving
-                      ? context.tr("正在保存…")
-                      : context.tr("选择服务器文件夹"),
-                ),
-              ),
-            ),
-            if (c.working)
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  context.tr("任务执行期间不能切换工作目录"),
-                  style: TextStyle(fontSize: 11),
-                ),
-              ),
-            if (c.workspaceError != null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  c.workspaceError!,
-                  key: const Key('server-workspace-error'),
-                  style: TextStyle(fontSize: 12, color: colors.error),
-                ),
-              ),
-            const Divider(height: 18),
-            if (c.workspaceRelativePath.isNotEmpty)
-              TextButton.icon(
-                onPressed: c.workspaceLoading || c.workspaceSaving
-                    ? null
-                    : () => c.refreshWorkspaceFiles(path: ''),
-                icon: const Icon(Icons.home_outlined, size: 18),
-                label: Text(context.tr("返回工作区根目录")),
-              ),
-            Expanded(
-              child: c.workspaceFiles.isEmpty
-                  ? Center(
-                      child: Text(
-                        c.workspaceLoading
-                            ? context.tr("正在读取服务器文件…")
-                            : c.workspaceError == null
-                            ? context.tr("暂无文件")
-                            : context.tr("读取失败，可刷新或重新选择目录"),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
+    final c = controller;
+    return ListenableBuilder(
+      listenable: Listenable.merge([c.workspaceStore, c.authStore]),
+      builder: (context, _) {
+        final colors = Theme.of(context).colorScheme;
+        return Drawer(
+          key: const Key('server-workspace-drawer'),
+          width: responsiveDrawerWidth(context),
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.dns_outlined, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          context.tr("服务器工作区"),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    )
-                  : ListView.builder(
-                      key: const Key('server-workspace-files'),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      itemCount: c.workspaceFiles.length,
-                      itemBuilder: (_, i) {
-                        final f = c.workspaceFiles[i],
-                            dir = c.workspaceFiles[i]['isDir'] == true;
-                        return ListTile(
-                          key: ValueKey('workspace-file:${f['path']}'),
-                          dense: true,
-                          leading: Icon(
-                            dir
-                                ? Icons.folder_outlined
-                                : Icons.insert_drive_file_outlined,
-                            size: 20,
-                          ),
-                          title: Text(
-                            text(f['name']),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            text(f['path']),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onTap: c.workspaceLoading || c.workspaceSaving
-                              ? null
-                              : dir
-                              ? () => c.refreshWorkspaceFiles(
-                                  path: text(f['path']),
-                                )
-                              : () => _previewFile(context, f),
-                        );
-                      },
+                      IconButton(
+                        tooltip: context.tr("刷新服务器文件"),
+                        onPressed:
+                            c.sessionId == null ||
+                                c.workspaceLoading ||
+                                c.workspaceSaving
+                            ? null
+                            : () => c.refreshWorkspaceFiles(),
+                        icon: const Icon(Icons.refresh_rounded, size: 21),
+                      ),
+                      IconButton(
+                        tooltip: context.tr('关闭'),
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    c.api?.address.uri.host ?? '',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: colors.onSurfaceVariant,
                     ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                  child: SelectableText(
+                    c.workspacePath.isEmpty
+                        ? context.tr("尚未获取服务器工作路径")
+                        : c.workspacePath,
+                    key: const Key('server-workspace-path'),
+                    style: const TextStyle(fontSize: 12, height: 1.4),
+                  ),
+                ),
+                if (c.sessionId == null)
+                  Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text(
+                      context.tr("发送首条消息后，可查看和选择此对话在服务器上的工作目录。"),
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                if (c.workspaceLoading || c.workspaceSaving)
+                  const LinearProgressIndicator(minHeight: 2),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: FilledButton.tonalIcon(
+                    key: const Key('choose-server-workspace'),
+                    onPressed: c.canChooseWorkspace
+                        ? () => _choose(context)
+                        : null,
+                    icon: const Icon(Icons.folder_open_rounded, size: 20),
+                    label: Text(
+                      c.workspaceSaving
+                          ? context.tr("正在保存…")
+                          : context.tr("选择服务器文件夹"),
+                    ),
+                  ),
+                ),
+                if (c.working)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      context.tr("任务执行期间不能切换工作目录"),
+                      style: TextStyle(fontSize: 11),
+                    ),
+                  ),
+                if (c.workspaceError != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      c.workspaceError!,
+                      key: const Key('server-workspace-error'),
+                      style: TextStyle(fontSize: 12, color: colors.error),
+                    ),
+                  ),
+                const Divider(height: 18),
+                if (c.workspaceRelativePath.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: c.workspaceLoading || c.workspaceSaving
+                        ? null
+                        : () => c.refreshWorkspaceFiles(path: ''),
+                    icon: const Icon(Icons.home_outlined, size: 18),
+                    label: Text(context.tr("返回工作区根目录")),
+                  ),
+                Expanded(
+                  child: c.workspaceFiles.isEmpty
+                      ? Center(
+                          child: Text(
+                            c.workspaceLoading
+                                ? context.tr("正在读取服务器文件…")
+                                : c.workspaceError == null
+                                ? context.tr("暂无文件")
+                                : context.tr("读取失败，可刷新或重新选择目录"),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          key: const Key('server-workspace-files'),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          itemCount: c.workspaceFiles.length,
+                          itemBuilder: (_, i) {
+                            final entry = WorkspaceEntry.fromJson(
+                              c.workspaceFiles[i],
+                            );
+                            return ListTile(
+                              key: ValueKey('workspace-file:${entry.path}'),
+                              dense: true,
+                              leading: Icon(
+                                entry.isDirectory
+                                    ? Icons.folder_outlined
+                                    : Icons.insert_drive_file_outlined,
+                                size: 20,
+                              ),
+                              title: Text(
+                                entry.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              subtitle: Text(
+                                entry.path,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onTap: c.workspaceLoading || c.workspaceSaving
+                                  ? null
+                                  : entry.isDirectory
+                                  ? () => c.refreshWorkspaceFiles(
+                                      path: entry.path,
+                                    )
+                                  : () => _previewFile(context, entry),
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -334,14 +304,12 @@ class GroupWorkspaceDrawer extends StatefulWidget {
 }
 
 class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
-  List<Map<String, dynamic>> _entries = [];
+  List<WorkspaceEntry> _entries = [];
   final _parents = <String>[];
   String _path = '', _absolutePath = '';
   bool _loading = false, _previewing = false;
   String? _error;
   int _request = 0;
-  String get _base =>
-      '/api/studio/group-chat/rooms/${Uri.encodeComponent(widget.room.id)}';
 
   Future<void> refresh() => _load(_path);
 
@@ -357,23 +325,23 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
       _error = null;
     });
     try {
-      final data = await widget.api.request(
-        '$_base/workspace-files/list',
-        query: {'path': path},
+      final listing = await widget.api.groupWorkspaceFilesTyped(
+        widget.room.id,
+        path: path,
       );
       if (!mounted || request != _request) return;
       setState(() {
         if (enter) _parents.add(_path);
         if (back && _parents.isNotEmpty) _parents.removeLast();
-        _path = text(data['path']);
-        _absolutePath = text(data['absolutePath']);
-        _entries = asList(data['entries']).map(asMap).toList();
+        _path = listing.currentPath;
+        _absolutePath = listing.absolutePath;
+        _entries = listing.entries;
       });
     } catch (e) {
       if (mounted && request == _request) {
         setState(
           () => _error = e is ApiException && e.status == 403
-              ? '当前账号没有此群聊工作区的访问权限'
+              ? context.tr('当前账号没有此群聊工作区的访问权限')
               : serverWorkspaceError(e),
         );
       }
@@ -382,33 +350,30 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
     }
   }
 
-  Future<void> _preview(Map<String, dynamic> entry) async {
-    final name = text(entry['name']), path = text(entry['path']);
-    final mime = text(entry['mime'] ?? entry['mimeType']);
-    final image = WorkspaceDrawer._isImage(name, mime);
-    if (!image && !WorkspaceDrawer._isText(name, mime)) {
+  Future<void> _preview(WorkspaceEntry entry) async {
+    if (!entry.isImage && !entry.isText) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('暂不支持预览此文件类型')));
+      ).showSnackBar(SnackBar(content: Text(context.tr('暂不支持预览此文件类型'))));
       return;
     }
     setState(() => _previewing = true);
     try {
       final Widget preview;
-      if (image) {
+      if (entry.isImage) {
         final bytes = await widget.api.groupWorkspaceBytes(
           widget.room.id,
-          path,
+          entry.path,
         );
-        preview = _ImageFilePreview(title: name, bytes: bytes);
+        preview = _ImageFilePreview(title: entry.name, bytes: bytes);
       } else {
-        final data = await widget.api.request(
-          '$_base/workspace-file/read',
-          query: {'path': path},
+        final content = await widget.api.readGroupWorkspaceFileTyped(
+          widget.room.id,
+          entry.path,
         );
         preview = _TextFileEditor(
-          title: name,
-          initialValue: text(data['content']),
+          title: entry.name,
+          initialValue: content.content,
         );
       }
       if (!mounted) return;
@@ -432,7 +397,7 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
   @override
   Widget build(BuildContext context) => Drawer(
     key: const Key('server-workspace-drawer'),
-    width: MediaQuery.sizeOf(context).width,
+    width: responsiveDrawerWidth(context),
     child: SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -443,19 +408,22 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
               children: [
                 const Icon(Icons.dns_outlined, size: 22),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    '服务器工作区',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                    context.tr('服务器工作区'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 IconButton(
-                  tooltip: '刷新文件',
+                  tooltip: context.tr('刷新文件'),
                   onPressed: _loading ? null : refresh,
                   icon: const Icon(Icons.refresh_rounded, size: 21),
                 ),
                 IconButton(
-                  tooltip: '关闭',
+                  tooltip: context.tr('关闭'),
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -478,12 +446,15 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
                     ? null
                     : () => _load(_parents.last, back: true),
                 icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                label: const Text('上一级'),
+                label: Text(context.tr('上一级')),
               ),
               const Spacer(),
-              const Padding(
-                padding: EdgeInsets.only(right: 20),
-                child: Text('只读', style: TextStyle(fontSize: 11)),
+              Padding(
+                padding: const EdgeInsets.only(right: 20),
+                child: Text(
+                  context.tr('只读'),
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
             ],
           ),
@@ -499,7 +470,7 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
                   ),
                   TextButton(
                     onPressed: _loading ? null : refresh,
-                    child: const Text('重试'),
+                    child: Text(context.tr('重试')),
                   ),
                 ],
               ),
@@ -511,22 +482,22 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   if (_entries.isEmpty && !_loading && _error == null)
-                    const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: Text('此目录为空')),
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Center(child: Text(context.tr('此目录为空'))),
                     ),
                   for (final entry in _entries)
                     ListTile(
-                      key: ValueKey('group-workspace:${entry['path']}'),
+                      key: ValueKey('group-workspace:${entry.path}'),
                       dense: true,
                       leading: Icon(
-                        flag(entry['isDir'])
+                        entry.isDirectory
                             ? Icons.folder_outlined
                             : Icons.insert_drive_file_outlined,
                         size: 22,
                       ),
                       title: Text(
-                        text(entry['name']),
+                        entry.name,
                         style: const TextStyle(fontSize: 13),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -534,8 +505,8 @@ class GroupWorkspaceDrawerState extends State<GroupWorkspaceDrawer> {
                       onTap: _loading || _previewing || _error != null
                           ? null
                           : () {
-                              if (flag(entry['isDir'])) {
-                                _load(text(entry['path']), enter: true);
+                              if (entry.isDirectory) {
+                                _load(entry.path, enter: true);
                               } else {
                                 _preview(entry);
                               }

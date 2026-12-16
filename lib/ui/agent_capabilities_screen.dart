@@ -287,7 +287,7 @@ class _AgentCapabilityDetailScreenState
     setState(() => _working = true);
     try {
       await action();
-      if (mounted) _snack(success);
+      if (mounted) _snack(context.tr(success));
       await _load();
     } catch (error) {
       if (mounted) _snack(_friendlyError(error), error: true);
@@ -299,7 +299,7 @@ class _AgentCapabilityDetailScreenState
   void _snack(String message, {bool error = false}) =>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Text(context.tr(message)),
           backgroundColor: error ? Theme.of(context).colorScheme.error : null,
         ),
       );
@@ -411,9 +411,9 @@ class _AgentCapabilityDetailScreenState
                   value: enabled ? 'pause' : 'resume',
                   child: Text(enabled ? context.tr('暂停') : context.tr('恢复')),
                 ),
-                const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                const PopupMenuItem(value: 'run', child: Text('立即执行')),
-                const PopupMenuItem(value: 'delete', child: Text('删除')),
+                PopupMenuItem(value: 'edit', child: Text(context.tr('编辑'))),
+                PopupMenuItem(value: 'run', child: Text(context.tr('立即执行'))),
+                PopupMenuItem(value: 'delete', child: Text(context.tr('删除'))),
               ],
             ),
           ),
@@ -434,7 +434,9 @@ class _AgentCapabilityDetailScreenState
       );
       if (job.isNotEmpty) await _showTaskEditor(job: job);
     } else if (action == 'delete') {
-      if (await _confirm('删除任务', '确认删除这个任务？') != true) return;
+      if (await _confirm(context.tr('删除任务'), context.tr('确认删除这个任务？')) != true) {
+        return;
+      }
       await _run(() => widget.api.deleteHermesJob(id), success: '任务已删除');
     } else if (action == 'pause') {
       await _run(() async {
@@ -488,9 +490,9 @@ class _AgentCapabilityDetailScreenState
             const SizedBox(height: 10),
             TextField(
               controller: schedule,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Cron / schedule',
-                helperText: '例如：0 9 * * * 或 every 30m',
+                helperText: context.tr('例如：0 9 * * * 或 every 30m'),
               ),
             ),
             const SizedBox(height: 10),
@@ -679,7 +681,13 @@ class _AgentCapabilityDetailScreenState
   }, success: pinned ? '技能已置顶' : '已取消技能置顶');
 
   Future<void> _deleteHermesSkill(String category, String name) async {
-    if (await _confirm('删除技能', '确认删除 $name？') != true) return;
+    if (await _confirm(
+          context.tr('删除技能'),
+          context.l10n.format('确认删除 {0}？', {'0': name}),
+        ) !=
+        true) {
+      return;
+    }
     await _run(
       () => widget.api.deleteHermesSkill(category, name),
       success: '技能已删除',
@@ -687,7 +695,13 @@ class _AgentCapabilityDetailScreenState
   }
 
   Future<void> _deleteEkkoSkill(String name) async {
-    if (await _confirm('删除技能', '确认删除 $name？') != true) return;
+    if (await _confirm(
+          context.tr('删除技能'),
+          context.l10n.format('确认删除 {0}？', {'0': name}),
+        ) !=
+        true) {
+      return;
+    }
     await _run(() => widget.api.deleteEkkoSkill(name), success: '技能已删除');
   }
 
@@ -885,10 +899,13 @@ class _AgentCapabilityDetailScreenState
             ),
             trailing: PopupMenuButton<String>(
               onSelected: (value) => _mcpAction(name, value, server),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'test', child: Text('测试连接')),
-                PopupMenuItem(value: 'edit', child: Text('编辑 JSON')),
-                PopupMenuItem(value: 'delete', child: Text('删除')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'test', child: Text(context.tr('测试连接'))),
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text(context.tr('编辑 JSON')),
+                ),
+                PopupMenuItem(value: 'delete', child: Text(context.tr('删除'))),
               ],
             ),
           ),
@@ -910,11 +927,21 @@ class _AgentCapabilityDetailScreenState
             : await widget.api.testEkkoMcp(name);
         final tools = asList(result['tools']);
         if (mounted) {
-          _snack(tools.isEmpty ? '连接成功，未发现工具' : '连接成功 · ${tools.length} 个工具');
+          _snack(
+            tools.isEmpty
+                ? context.tr('连接成功，未发现工具')
+                : context.l10n.format('连接成功 · {0} 个工具', {'0': tools.length}),
+          );
         }
       }, success: 'MCP 测试完成');
     } else if (action == 'delete') {
-      if (await _confirm('删除 MCP 服务', '确认删除 $name？') != true) return;
+      if (await _confirm(
+            context.tr('删除 MCP 服务'),
+            context.l10n.format('确认删除 {0}？', {'0': name}),
+          ) !=
+          true) {
+        return;
+      }
       await _run(() async {
         if (widget.hermes) {
           await widget.api.deleteHermesMcp(name);
@@ -926,7 +953,9 @@ class _AgentCapabilityDetailScreenState
       final initial = widget.hermes
           ? asMap(server['raw_config'])
           : asMap(server['config']);
-      await _editJson('编辑 $name', initial, (value) async {
+      await _editJson(context.l10n.format('编辑 {0}', {'0': name}), initial, (
+        value,
+      ) async {
         if (widget.hermes) {
           await widget.api.updateHermesMcp(name, value);
         } else {
@@ -995,7 +1024,9 @@ class _AgentCapabilityDetailScreenState
     if (!mounted || result == null || result['name']!.isEmpty) return;
     try {
       final decoded = jsonDecode(result['config']!);
-      if (decoded is! Map) throw const FormatException('JSON 配置必须是对象');
+      if (decoded is! Map) {
+        throw FormatException(context.tr('JSON 配置必须是对象'));
+      }
       await _run(() async {
         if (widget.hermes) {
           await widget.api.addHermesMcp(
@@ -1078,9 +1109,9 @@ class _AgentCapabilityDetailScreenState
                   );
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('编辑')),
-                PopupMenuItem(value: 'delete', child: Text('删除')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'edit', child: Text(context.tr('编辑'))),
+                PopupMenuItem(value: 'delete', child: Text(context.tr('删除'))),
               ],
             ),
           ),
@@ -1093,7 +1124,7 @@ class _AgentCapabilityDetailScreenState
   Future<void> _editMemory(String section, String initial) async {
     final value = await showSettingsTextEditor(
       context: context,
-      title: '编辑 $section',
+      title: context.l10n.format('编辑 {0}', {'0': section}),
       label: context.tr('内容'),
       initialValue: initial,
     );
@@ -1136,6 +1167,7 @@ class _AgentCapabilityDetailScreenState
     Map<String, dynamic> initial,
     Future<void> Function(Map<String, dynamic>) save,
   ) async {
+    final jsonObjectError = context.tr('JSON 配置必须是对象');
     final value = await showSettingsTextEditor(
       context: context,
       title: title,
@@ -1146,7 +1178,9 @@ class _AgentCapabilityDetailScreenState
     if (value == null) return;
     try {
       final decoded = jsonDecode(value);
-      if (decoded is! Map) throw const FormatException('JSON 配置必须是对象');
+      if (decoded is! Map) {
+        throw FormatException(jsonObjectError);
+      }
       await _run(
         () => save(Map<String, dynamic>.from(decoded)),
         success: '配置已保存',
@@ -1159,8 +1193,8 @@ class _AgentCapabilityDetailScreenState
   Future<bool?> _confirm(String title, String message) => showDialog<bool>(
     context: context,
     builder: (_) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
+      title: Text(context.tr(title)),
+      content: Text(context.tr(message)),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),

@@ -21,6 +21,8 @@ import 'widgets/chat_swipe_region.dart';
 import 'widgets/conversation_drawer.dart';
 import 'widgets/workspace_drawer.dart';
 import 'widgets/chat_interaction_card.dart';
+import 'chat_target.dart';
+import 'theme.dart';
 
 class GroupChatScreen extends StatefulWidget {
   const GroupChatScreen({
@@ -29,11 +31,15 @@ class GroupChatScreen extends StatefulWidget {
     required this.room,
     required this.appController,
     this.controller,
+    this.onSelectTarget,
+    this.showDrawerButton = true,
   });
   final StudioApi api;
   final GroupRoom room;
   final AppController appController;
   final GroupChatController? controller;
+  final ValueChanged<ChatTarget>? onSelectTarget;
+  final bool showDrawerButton;
 
   @override
   State<GroupChatScreen> createState() => _GroupChatScreenState();
@@ -77,9 +83,7 @@ class _GroupChatScreenState extends State<GroupChatScreen>
   final input = TextEditingController();
   bool loadingOlder = false;
   bool _backgrounded = false;
-  int? mentionStart;
-  int mentionEnd = 0;
-  String mentionQuery = '';
+  final _mention = ValueNotifier<({int start, int end, String query})?>(null);
 
   @override
   void initState() {
@@ -101,6 +105,7 @@ class _GroupChatScreenState extends State<GroupChatScreen>
     if (widget.appController.api != widget.api ||
         widget.appController.profile != _profile) {
       _leaving = true;
+      if (widget.onSelectTarget != null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final route = ModalRoute.of(context);
@@ -113,11 +118,19 @@ class _GroupChatScreenState extends State<GroupChatScreen>
 
   void _newChat() {
     widget.appController.newChat();
+    if (widget.onSelectTarget != null) {
+      widget.onSelectTarget!(const SingleChatTarget());
+      return;
+    }
     Navigator.of(context).pop();
   }
 
   void _openConversation(Conversation conversation) {
     if (isPersonMain(conversation.id) && AppController.botsEnabled) {
+      if (widget.onSelectTarget != null) {
+        widget.onSelectTarget!(BotChatTarget(conversation.id));
+        return;
+      }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => PersonScreen(
@@ -129,11 +142,19 @@ class _GroupChatScreenState extends State<GroupChatScreen>
       return;
     }
     unawaited(widget.appController.openConversation(conversation));
+    if (widget.onSelectTarget != null) {
+      widget.onSelectTarget!(SingleChatTarget(sessionId: conversation.id));
+      return;
+    }
     Navigator.of(context).pop();
   }
 
   void _openGroup(GroupRoom room) {
     if (room.id == controller.room.id) return;
+    if (widget.onSelectTarget != null) {
+      widget.onSelectTarget!(GroupChatTarget(room));
+      return;
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => GroupChatScreen(
@@ -166,24 +187,29 @@ class _GroupChatScreenState extends State<GroupChatScreen>
         ? input.text.substring(0, caret)
         : '';
     final match = RegExp(r'(^|\s)@([^@\n]{0,48})$').firstMatch(prefix);
-    setState(() {
-      mentionStart = match == null
-          ? null
-          : match.start + match.group(1)!.length;
-      mentionEnd = caret;
-      mentionQuery = match?.group(2)?.toLowerCase() ?? '';
-    });
+    final next = match == null
+        ? null
+        : (
+            start: match.start + match.group(1)!.length,
+            end: caret,
+            query: (match.group(2) ?? '').toLowerCase(),
+          );
+    if (_mention.value != next) {
+      _mention.value = next;
+    }
   }
 
   void _pickMention(GroupAgentSummary? agent) {
-    final start = mentionStart;
-    if (start == null) return;
+    final current = _mention.value;
+    if (current == null) return;
     final mention = '@${agent?.name ?? 'all'} ';
     input.value = TextEditingValue(
-      text: input.text.replaceRange(start, mentionEnd, mention),
-      selection: TextSelection.collapsed(offset: start + mention.length),
+      text: input.text.replaceRange(current.start, current.end, mention),
+      selection: TextSelection.collapsed(
+        offset: current.start + mention.length,
+      ),
     );
-    setState(() => mentionStart = null);
+    _mention.value = null;
   }
 
   @override
@@ -229,7 +255,7 @@ class _GroupChatScreenState extends State<GroupChatScreen>
     onSwipe: (right) {
       FocusManager.instance.primaryFocus?.unfocus();
       if (right) {
-        _scaffold.currentState?.openDrawer();
+        if (widget.showDrawerButton) _scaffold.currentState?.openDrawer();
       } else {
         _scaffold.currentState?.openEndDrawer();
       }
@@ -269,6 +295,7 @@ class _GroupChatScreenState extends State<GroupChatScreen>
     if (widget.controller == null) controller.dispose();
     input.removeListener(_inputChanged);
     input.dispose();
+    _mention.dispose();
     disposeReading();
     super.dispose();
   }
@@ -282,20 +309,17 @@ class _GroupChatScreenState extends State<GroupChatScreen>
         ValueKey(messages[i].renderKey): messages.length - i - 1,
     };
     readingAnchors.prune(messages.map((m) => m.renderKey).toSet());
-    final mentions = controller.agents
-        .where((a) => a.name.toLowerCase().contains(mentionQuery))
-        .toList();
-    final mentionAll =
-        controller.room.canMentionAll && 'all'.startsWith(mentionQuery);
     return Scaffold(
       key: _scaffold,
-      drawer: ConversationDrawer(
-        controller: widget.appController,
-        initialTab: 1,
-        onNewChat: _newChat,
-        onOpenConversation: _openConversation,
-        onOpenGroup: _openGroup,
-      ),
+      drawer: widget.showDrawerButton
+          ? ConversationDrawer(
+              controller: widget.appController,
+              initialTab: 1,
+              onNewChat: _newChat,
+              onOpenConversation: _openConversation,
+              onOpenGroup: _openGroup,
+            )
+          : null,
       drawerEnableOpenDragGesture: false,
       endDrawer: GroupWorkspaceDrawer(
         key: _workspace,
@@ -312,12 +336,15 @@ class _GroupChatScreenState extends State<GroupChatScreen>
         });
       },
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: context.tr('对话记录'),
-          icon: const Icon(Icons.menu_rounded),
-          onPressed: () => _scaffold.currentState?.openDrawer(),
-        ),
-        titleSpacing: 0,
+        automaticallyImplyLeading: false,
+        leading: widget.showDrawerButton
+            ? IconButton(
+                tooltip: context.tr('对话记录'),
+                icon: const Icon(Icons.menu_rounded),
+                onPressed: () => _scaffold.currentState?.openDrawer(),
+              )
+            : null,
+        titleSpacing: widget.showDrawerButton ? 0 : null,
         title: ChatTitle(
           controller: widget.appController,
           title: controller.room.name,
@@ -353,19 +380,16 @@ class _GroupChatScreenState extends State<GroupChatScreen>
       ),
       body: ChatBody(
         notices: [
+          ChatReconnectBanner(
+            connected: controller.connected,
+            syncing: controller.loading,
+            onReconnect: controller.start,
+          ),
           if (controller.error != null)
-            MaterialBanner(
-              content: Text(
-                controller.error!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              actions: [
-                TextButton(
-                  onPressed: controller.loading ? null : controller.start,
-                  child: Text(context.tr('重试')),
-                ),
-              ],
+            ErrorNotice(
+              message: controller.error!,
+              actionLabel: context.tr('重试'),
+              onAction: controller.loading ? null : controller.start,
             ),
         ],
         child: ChatComposer(
@@ -433,38 +457,53 @@ class _GroupChatScreenState extends State<GroupChatScreen>
             ),
             footer: [
               ChatSpeechStatus(speech: widget.appController.speech),
-              if (!composerCollapsed &&
-                  mentionStart != null &&
-                  (mentions.isNotEmpty || mentionAll))
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: Material(
-                    color: colors.surfaceContainerLow,
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      children: [
-                        if (mentionAll)
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.groups_outlined),
-                            title: const Text('@all'),
-                            onTap: () => _pickMention(null),
-                          ),
-                        for (final agent in mentions)
-                          ListTile(
-                            dense: true,
-                            leading: AgentAvatar(
-                              controller: widget.appController,
-                              agentId: agent.agent,
-                              size: 25,
-                            ),
-                            title: Text('@${agent.name}'),
-                            onTap: () => _pickMention(agent),
-                          ),
-                      ],
-                    ),
-                  ),
+              if (!composerCollapsed)
+                ValueListenableBuilder<({int start, int end, String query})?>(
+                  valueListenable: _mention,
+                  builder: (context, mention, _) {
+                    if (mention == null) return const SizedBox.shrink();
+                    final mentions = controller.agents
+                        .where(
+                          (a) => a.name.toLowerCase().contains(mention.query),
+                        )
+                        .toList();
+                    final mentionAll =
+                        controller.room.canMentionAll &&
+                        'all'.startsWith(mention.query);
+                    if (mentions.isEmpty && !mentionAll) {
+                      return const SizedBox.shrink();
+                    }
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 200),
+                      child: Material(
+                        color: colors.surfaceContainerLow,
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          children: [
+                            if (mentionAll)
+                              ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.groups_outlined),
+                                title: const Text('@all'),
+                                onTap: () => _pickMention(null),
+                              ),
+                            for (final agent in mentions)
+                              ListTile(
+                                dense: true,
+                                leading: AgentAvatar(
+                                  controller: widget.appController,
+                                  agentId: agent.agent,
+                                  size: 25,
+                                ),
+                                title: Text('@${agent.name}'),
+                                onTap: () => _pickMention(agent),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               if (controller.timeline.interaction != null)
                 _interactionPanel(context),

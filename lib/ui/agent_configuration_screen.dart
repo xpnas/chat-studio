@@ -536,7 +536,7 @@ class _AgentConfigurationScreenState extends State<AgentConfigurationScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                _error!,
+                context.tr(_error!),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),

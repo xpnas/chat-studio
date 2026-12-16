@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../data/task_plan.dart';
+import '../l10n.dart';
 import '../state/app_controller.dart';
 import '../state/chat_timeline.dart';
 import 'widgets/message_bubble.dart';
@@ -107,10 +108,10 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        actions: const [
+        actions: [
           Tooltip(
-            message: '只读历史',
-            child: Padding(
+            message: context.tr('只读历史'),
+            child: const Padding(
               padding: EdgeInsets.all(16),
               child: Icon(Icons.history_rounded, size: 21),
             ),
@@ -131,13 +132,13 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                     actions: [
                       TextButton(
                         onPressed: loading ? null : _load,
-                        child: const Text('重试'),
+                        child: Text(context.tr('重试')),
                       ),
                     ],
                   ),
                 Expanded(
                   child: rows.isEmpty && !loading && error == null
-                      ? const Center(child: Text('暂无消息'))
+                      ? Center(child: Text(context.tr('暂无消息')))
                       : ListView.builder(
                           reverse: true,
                           itemCount: rows.length + 1,
@@ -147,7 +148,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                                     ? Center(
                                         child: TextButton(
                                           onPressed: loading ? null : _load,
-                                          child: const Text('加载更早消息'),
+                                          child: Text(context.tr('加载更早消息')),
                                         ),
                                       )
                                     : const SizedBox.shrink()
