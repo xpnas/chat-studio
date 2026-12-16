@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../data/models.dart';
 import '../../data/studio_api.dart';
+import '../../data/studio_protocol.dart';
 import '../../state/app_controller.dart';
 
 class ManagementController extends ChangeNotifier {
@@ -56,7 +57,12 @@ class ManagementController extends ChangeNotifier {
     return tools
         .whereType<Map>()
         .map((row) => Map<String, dynamic>.from(row))
-        .where((row) => !['hermes', 'ekko-agent'].contains(text(row['id'])))
+        .where(
+          (row) => ![
+            'hermes',
+            StudioProtocol.builtInAgentId,
+          ].contains(text(row['id'])),
+        )
         .toList();
   }
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../data/models.dart';
+import '../../data/studio_protocol.dart';
 import '../../l10n.dart';
 import '../agent_configuration_screen.dart';
 import '../widgets/agent_avatar.dart';
@@ -25,7 +26,10 @@ class RuntimeAgentsTab extends StatelessWidget {
           ...asList(controller.runtimeAgents['agents'])
               .map(asMap)
               .where(
-                (row) => ['hermes', 'ekko-agent'].contains(text(row['id'])),
+                (row) => [
+                  'hermes',
+                  StudioProtocol.builtInAgentId,
+                ].contains(text(row['id'])),
               )
               .map(
                 (row) => ListTile(
@@ -35,7 +39,9 @@ class RuntimeAgentsTab extends StatelessWidget {
                     size: 38,
                   ),
                   title: Text(
-                    row['id'] == 'hermes' ? 'Hermes Runtime' : 'Ekko Agent',
+                    row['id'] == 'hermes'
+                        ? 'Hermes Runtime'
+                        : StudioProtocol.builtInAgentLabel,
                   ),
                   trailing: Icon(
                     controller.app.account?.role == 'super_admin'
